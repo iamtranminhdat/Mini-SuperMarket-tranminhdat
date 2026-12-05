@@ -1,10 +1,12 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using MiniSupermarket.API.Models;
 
 namespace MiniSupermarket.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize(Roles = "Admin,Cashier")] // Yêu cầu đăng nhập bằng quyền Admin hoặc Cashier
     public class CustomersController : ControllerBase
     {
         private static readonly List<Customer> _customers = new() {
@@ -15,9 +17,11 @@ namespace MiniSupermarket.API.Controllers
             new Customer { CustomerId = 5, CustomerName = "Võ Thành Nam", PhoneNumber = "0909567890", Address = "Quận Phú Nhuận, TP. HCM", RewardPoints = 80, MembershipRank = "Bạc" }
         };
 
+        // 1. READ: Lấy toàn bộ danh sách khách hàng (Admin + Cashier)
         [HttpGet]
         public IActionResult GetAll() => Ok(_customers);
 
+        // 2. READ: Lấy chi tiết một khách hàng theo ID (Admin + Cashier)
         [HttpGet("{id}")]
         public IActionResult GetById(int id)
         {
@@ -27,6 +31,7 @@ namespace MiniSupermarket.API.Controllers
             return Ok(customer);
         }
 
+        // 3. SEARCH: Tìm theo tên hoặc số điện thoại (Admin + Cashier)
         [HttpGet("search")]
         public IActionResult Search([FromQuery] string keyword)
         {
@@ -40,6 +45,8 @@ namespace MiniSupermarket.API.Controllers
             return Ok(result);
         }
 
+        // 4. CREATE: Thêm khách hàng (Admin + Cashier)
+        // [ApiController] tự kiểm tra Data Annotations trên Customer và trả 400 nếu dữ liệu sai
         [HttpPost]
         public IActionResult Create([FromBody] Customer newCustomer)
         {
@@ -54,6 +61,7 @@ namespace MiniSupermarket.API.Controllers
             return CreatedAtAction(nameof(GetById), new { id = newCustomer.CustomerId }, newCustomer);
         }
 
+        // 5. UPDATE: Sửa khách hàng (Admin + Cashier)
         [HttpPut("{id}")]
         public IActionResult Update(int id, [FromBody] Customer updateCustomer)
         {
@@ -69,7 +77,9 @@ namespace MiniSupermarket.API.Controllers
             return NoContent();
         }
 
+        // 6. DELETE: chỉ tài khoản có Role = Admin mới được xóa khách hàng (Cashier nhận 403)
         [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
         public IActionResult Delete(int id)
         {
             var customer = _customers.FirstOrDefault(c => c.CustomerId == id);

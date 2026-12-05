@@ -1,18 +1,11 @@
-﻿using System.Net.Http.Json;
+﻿using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace MiniSupermarket.WinForms;
 
 public partial class FormCategoryManagement : Form
 {
-    // Port phải khớp với API (Swagger của bạn đang chạy ở 7118)
-    private static readonly HttpClient _client = new()
-    {
-        BaseAddress = new Uri("https://localhost:7118/api/")
-    };
-
-    // Hứng thông báo lỗi dạng { "message": "..." } từ API
-    private record ApiError(string? Message);
-
     // ===== Bảng màu và font =====
     private static readonly Color ColorPrimary = Color.FromArgb(37, 99, 235);
     private static readonly Color ColorAccent = Color.FromArgb(79, 70, 229);
@@ -352,6 +345,25 @@ public partial class FormCategoryManagement : Form
         Color.FromArgb(Math.Max(0, c.R - amount), Math.Max(0, c.G - amount), Math.Max(0, c.B - amount));
 
     // ================= XỬ LÝ NGHIỆP VỤ (GỌI API) =================
+
+    // Tạo HttpClient có gắn kèm Bearer Token bảo mật (Token lấy từ SessionManager sau khi đăng nhập)
+    private HttpClient GetAuthenticatedClient()
+    {
+        // Port phải khớp với API (Swagger của bạn đang chạy ở 7118)
+        var client = new HttpClient
+        {
+            BaseAddress = new Uri("https://localhost:7118/api/")
+        };
+
+        // Đính kèm Token vào Header theo chuẩn Bearer Authentication
+        if (!string.IsNullOrEmpty(SessionManager.JwtToken))
+        {
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", SessionManager.JwtToken);
+        }
+        return client;
+    }
+
     private async void FormCategoryManagement_Load(object? sender, EventArgs e)
     {
         await LoadDataAsync();
@@ -362,13 +374,14 @@ public partial class FormCategoryManagement : Form
     {
         try
         {
-            var categories = await _client.GetFromJsonAsync<List<CategoryDto>>("categories");
+            using var client = GetAuthenticatedClient();   // Sử dụng client đã gắn Bearer Token
+            var categories = await client.GetFromJsonAsync<List<CategoryDto>>("categories");
             dgvCategories.DataSource = categories;
         }
         catch (Exception ex)
         {
-            lblStatus.Text = "Không kết nối được Server";
-            MessageBox.Show("Lỗi kết nối Server: " + ex.Message, "Lỗi",
+            lblStatus.Text = "Không tải được dữ liệu";
+            MessageBox.Show("Lỗi quyền truy cập hoặc mất kết nối: " + ex.Message, "Lỗi",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -399,7 +412,8 @@ public partial class FormCategoryManagement : Form
 
         try
         {
-            var response = await _client.PostAsJsonAsync("categories", newCat);
+            using var client = GetAuthenticatedClient();
+            var response = await client.PostAsJsonAsync("categories", newCat);
             if (response.IsSuccessStatusCode)
             {
                 MessageBox.Show("Thêm mới thành công!", "Thông báo",
@@ -439,7 +453,8 @@ public partial class FormCategoryManagement : Form
 
         try
         {
-            var response = await _client.PutAsJsonAsync($"categories/{id}", updateCat);
+            using var client = GetAuthenticatedClient();
+            var response = await client.PutAsJsonAsync($"categories/{id}", updateCat);
             if (response.IsSuccessStatusCode)
             {
                 MessageBox.Show("Cập nhật thành công!", "Thông báo",
@@ -476,7 +491,8 @@ public partial class FormCategoryManagement : Form
 
         try
         {
-            var response = await _client.DeleteAsync($"categories/{id}");
+            using var client = GetAuthenticatedClient();
+            var response = await client.DeleteAsync($"categories/{id}");
             if (response.IsSuccessStatusCode)
             {
                 MessageBox.Show("Xóa thành công!", "Thông báo",
@@ -510,7 +526,8 @@ public partial class FormCategoryManagement : Form
         try
         {
             // EscapeDataString để ký tự "&" trong từ khóa không làm hỏng query string
-            var result = await _client.GetFromJsonAsync<List<CategoryDto>>(
+            using var client = GetAuthenticatedClient();
+            var result = await client.GetFromJsonAsync<List<CategoryDto>>(
                 $"categories/search?keyword={Uri.EscapeDataString(keyword)}");
 
             dgvCategories.DataSource = result;
@@ -535,18 +552,39 @@ public partial class FormCategoryManagement : Form
         txtDescription.Clear();
     }
 
-    // Đọc câu "message" từ response lỗi của API
+    // Đọc thông báo lỗi từ response của API: 401/403, lỗi validation { "errors": {...} } hoặc { "message": "..." }
     private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
     {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            return "Phiên đăng nhập hết hạn hoặc chưa đăng nhập!";
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            return "Bạn không có quyền thực hiện thao tác này!";
+
         try
         {
-            var err = await response.Content.ReadFromJsonAsync<ApiError>();
-            return err?.Message ?? response.ReasonPhrase ?? "Lỗi không xác định";
+            var json = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            // Lỗi Data Annotations do [ApiController] tự trả về
+            if (root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
+            {
+                var messages = errors.EnumerateObject()
+                    .SelectMany(p => p.Value.EnumerateArray())
+                    .Select(v => v.GetString())
+                    .Where(s => !string.IsNullOrEmpty(s));
+                return string.Join("\n", messages);
+            }
+
+            // Lỗi do Controller tự trả về
+            if (root.TryGetProperty("message", out var msg) && msg.GetString() is { Length: > 0 } text)
+                return text;
         }
         catch
         {
-            return response.ReasonPhrase ?? "Lỗi không xác định";
+            // Body rỗng hoặc không phải JSON: dùng thông báo mặc định bên dưới
         }
+        return response.ReasonPhrase ?? "Lỗi không xác định";
     }
 }
 

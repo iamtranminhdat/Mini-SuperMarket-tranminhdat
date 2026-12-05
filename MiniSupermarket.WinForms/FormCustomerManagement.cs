@@ -1,16 +1,11 @@
-﻿using System.Net.Http.Json;
+﻿using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace MiniSupermarket.WinForms;
 
 public partial class FormCustomerManagement : Form
 {
-    private static readonly HttpClient _client = new()
-    {
-        BaseAddress = new Uri("https://localhost:7118/api/")   // Port phải khớp với API
-    };
-
-    private record ApiError(string? Message);
-
     // ===== Bảng màu và font =====
     private static readonly Color ColorPrimary = Color.FromArgb(37, 99, 235);
     private static readonly Color ColorAccent = Color.FromArgb(79, 70, 229);
@@ -373,8 +368,38 @@ public partial class FormCustomerManagement : Form
         Color.FromArgb(Math.Max(0, c.R - amount), Math.Max(0, c.G - amount), Math.Max(0, c.B - amount));
 
     // ================= XỬ LÝ NGHIỆP VỤ (GỌI API) =================
+
+    // Tạo HttpClient có gắn kèm Bearer Token bảo mật (Token lấy từ SessionManager sau khi đăng nhập)
+    private HttpClient GetAuthenticatedClient()
+    {
+        var client = new HttpClient
+        {
+            BaseAddress = new Uri("https://localhost:7118/api/")   // Port phải khớp với API
+        };
+
+        // Đính kèm Token vào Header theo chuẩn Bearer Authentication
+        if (!string.IsNullOrEmpty(SessionManager.JwtToken))
+        {
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", SessionManager.JwtToken);
+        }
+        return client;
+    }
+
     private async void FormCustomerManagement_Load(object? sender, EventArgs e)
     {
+        // Phân quyền giao diện: chỉ Admin mới được thao tác nút Xóa khách hàng
+        if (SessionManager.CurrentRole != "Admin")
+        {
+            btnDelete.Enabled = false;
+            btnDelete.Text = "Xóa (Chỉ Admin)";
+            btnDelete.Width = 160;                 // Nới rộng để chữ không bị cắt
+            btnDelete.BackColor = ColorNeutral;    // Đổi màu xám để biểu thị nút bị khóa
+        }
+
+        // Hiển thị vai trò đang đăng nhập trên tiêu đề Form
+        Text = $"Quản lý Khách hàng - Quyền hiện tại: {SessionManager.CurrentRole}";
+
         await LoadCustomersAsync();
     }
 
@@ -383,13 +408,14 @@ public partial class FormCustomerManagement : Form
     {
         try
         {
-            var customers = await _client.GetFromJsonAsync<List<CustomerDto>>("customers");
+            using var client = GetAuthenticatedClient();
+            var customers = await client.GetFromJsonAsync<List<CustomerDto>>("customers");
             dgvCustomers.DataSource = customers;
         }
         catch (Exception ex)
         {
-            lblStatus.Text = "Không kết nối được Server";
-            MessageBox.Show("Lỗi kết nối Server: " + ex.Message, "Lỗi",
+            lblStatus.Text = "Không tải được dữ liệu";
+            MessageBox.Show("Lỗi quyền truy cập hoặc mất kết nối: " + ex.Message, "Lỗi",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -441,7 +467,8 @@ public partial class FormCustomerManagement : Form
 
         try
         {
-            var response = await _client.PostAsJsonAsync("customers", newCustomer);
+            using var client = GetAuthenticatedClient();
+            var response = await client.PostAsJsonAsync("customers", newCustomer);
             if (response.IsSuccessStatusCode)
             {
                 MessageBox.Show("Thêm khách hàng mới thành công!", "Thông báo",
@@ -451,7 +478,7 @@ public partial class FormCustomerManagement : Form
             }
             else
             {
-                // 400 (thiếu tên/SĐT) hoặc 409 (trùng SĐT): hiện đúng câu API trả về
+                // 400 (sai Data Annotations: tên, SĐT, điểm...) hoặc 409 (trùng SĐT): hiện đúng câu API trả về
                 MessageBox.Show("Thêm mới thất bại: " + await ReadErrorAsync(response), "Lỗi",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
@@ -478,7 +505,8 @@ public partial class FormCustomerManagement : Form
 
         try
         {
-            var response = await _client.PutAsJsonAsync($"customers/{id}", updateCustomer);
+            using var client = GetAuthenticatedClient();
+            var response = await client.PutAsJsonAsync($"customers/{id}", updateCustomer);
             if (response.IsSuccessStatusCode)
             {
                 MessageBox.Show("Cập nhật khách hàng thành công!", "Thông báo",
@@ -499,7 +527,7 @@ public partial class FormCustomerManagement : Form
         }
     }
 
-    // DELETE
+    // DELETE (chỉ Admin; Cashier bị khóa nút và API cũng trả 403)
     private async void btnDelete_Click(object? sender, EventArgs e)
     {
         if (!int.TryParse(txtCustomerId.Text, out int id))
@@ -515,7 +543,8 @@ public partial class FormCustomerManagement : Form
 
         try
         {
-            var response = await _client.DeleteAsync($"customers/{id}");
+            using var client = GetAuthenticatedClient();
+            var response = await client.DeleteAsync($"customers/{id}");
             if (response.IsSuccessStatusCode)
             {
                 MessageBox.Show("Xóa thành công!", "Thông báo",
@@ -548,7 +577,8 @@ public partial class FormCustomerManagement : Form
 
         try
         {
-            var result = await _client.GetFromJsonAsync<List<CustomerDto>>(
+            using var client = GetAuthenticatedClient();
+            var result = await client.GetFromJsonAsync<List<CustomerDto>>(
                 $"customers/search?keyword={Uri.EscapeDataString(keyword)}");
 
             dgvCustomers.DataSource = result;
@@ -576,17 +606,39 @@ public partial class FormCustomerManagement : Form
         cboMembershipRank.SelectedIndex = 0;
     }
 
+    // Đọc thông báo lỗi từ response của API: 401/403, lỗi validation { "errors": {...} } hoặc { "message": "..." }
     private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
     {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            return "Phiên đăng nhập hết hạn hoặc chưa đăng nhập!";
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            return "Bạn không có quyền thực hiện thao tác này!";
+
         try
         {
-            var err = await response.Content.ReadFromJsonAsync<ApiError>();
-            return err?.Message ?? response.ReasonPhrase ?? "Lỗi không xác định";
+            var json = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            // Lỗi Data Annotations do [ApiController] tự trả về
+            if (root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
+            {
+                var messages = errors.EnumerateObject()
+                    .SelectMany(p => p.Value.EnumerateArray())
+                    .Select(v => v.GetString())
+                    .Where(s => !string.IsNullOrEmpty(s));
+                return string.Join("\n", messages);
+            }
+
+            // Lỗi do Controller tự trả về
+            if (root.TryGetProperty("message", out var msg) && msg.GetString() is { Length: > 0 } text)
+                return text;
         }
         catch
         {
-            return response.ReasonPhrase ?? "Lỗi không xác định";
+            // Body rỗng hoặc không phải JSON: dùng thông báo mặc định bên dưới
         }
+        return response.ReasonPhrase ?? "Lỗi không xác định";
     }
 }
 

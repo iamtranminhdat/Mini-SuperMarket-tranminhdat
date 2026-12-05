@@ -9,7 +9,7 @@
 
             // Mở form khách hàng, rồi chạy form nhóm hàng làm form chính
             new FormCustomerManagement().Show();
-            Application.Run(new FormCategoryManagement());
+            Application.Run(new FormLogin());
         }
     }
 }
