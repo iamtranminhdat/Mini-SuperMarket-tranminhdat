@@ -49,12 +49,11 @@ namespace MiniSupermarket.WinForms
                     MessageBox.Show($"Đăng nhập thành công với quyền: {SessionManager.CurrentRole}",
                         "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
-                    // Mở Form quản lý chính (FormCategoryManagement) và ẩn Form đăng nhập đi
-                    FormCategoryManagement mainForm = new FormCategoryManagement();
-                    new FormCustomerManagement().Show();   // mở thêm form khách hàng để test phân quyền
+                    // Mở trang điều hướng sau đăng nhập; các trang quản lý mở theo lựa chọn.
+                    var mainForm = new FormMainMenu();
                     this.Hide();
                     mainForm.ShowDialog();
-                    this.Close(); // Đóng hẳn ứng dụng khi form chính tắt
+                    this.Close(); // Đóng ứng dụng khi người dùng đóng trang điều hướng
                 }
                 else
                 {
