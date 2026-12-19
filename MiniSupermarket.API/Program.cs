@@ -1,8 +1,15 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using MiniSupermarket.API.Data;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Chưa cấu hình ConnectionStrings:DefaultConnection.");
+builder.Services.AddDbContext<SupermarketDbContext>(options =>
+    options.UseSqlServer(connectionString));
 
 // Cấu hình dịch vụ xác thực JWT Bearer
 var jwtSecret = builder.Configuration["JwtSettings:Secret"] ?? "SupermarketSecretKeyDoAnMonHoc2026SecureString!!";
@@ -23,25 +30,26 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
-// Thêm Controllers và dịch vụ Swagger Gen
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(); // Bắt buộc phải có dòng này
+builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Cấu hình sử dụng Swagger ở môi trường phát triển
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<SupermarketDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI(); // Bắt buộc phải có dòng này để bật giao diện web
+    app.UseSwaggerUI();
 }
 
 app.UseHttpsRedirection();
-
-// Bắt buộc gọi UseAuthentication() TRƯỚC UseAuthorization()
 app.UseAuthentication();
 app.UseAuthorization();
-
 app.MapControllers();
 app.Run();

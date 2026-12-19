@@ -7,9 +7,9 @@ namespace MiniSupermarket.WinForms;
 public partial class FormCategoryManagement : Form
 {
     // ===== Bảng màu và font =====
-    private static readonly Color ColorPrimary = Color.FromArgb(37, 99, 235);
-    private static readonly Color ColorAccent = Color.FromArgb(79, 70, 229);
-    private static readonly Color ColorSuccess = Color.FromArgb(22, 163, 74);
+    private static readonly Color ColorPrimary = Color.FromArgb(22, 128, 91);
+    private static readonly Color ColorAccent = Color.FromArgb(20, 63, 58);
+    private static readonly Color ColorSuccess = Color.FromArgb(22, 128, 91);
     private static readonly Color ColorWarning = Color.FromArgb(217, 119, 6);
     private static readonly Color ColorDanger = Color.FromArgb(220, 38, 38);
     private static readonly Color ColorNeutral = Color.FromArgb(100, 116, 139);
@@ -313,7 +313,7 @@ public partial class FormCategoryManagement : Form
             BackColor = Color.White,
             ForeColor = ColorText,
             Font = FontBase,
-            SelectionBackColor = Color.FromArgb(219, 234, 254),
+            SelectionBackColor = Color.FromArgb(220, 245, 235),
             SelectionForeColor = ColorText,
             Padding = new Padding(10, 0, 0, 0)
         };
@@ -478,6 +478,13 @@ public partial class FormCategoryManagement : Form
     // DELETE: DELETE /categories/{id}
     private async void btnDelete_Click(object? sender, EventArgs e)
     {
+        if (!new[] { "Admin", "Warehouse" }.Contains(SessionManager.CurrentRole, StringComparer.OrdinalIgnoreCase))
+        {
+            MessageBox.Show("Bạn không có quyền xóa nhóm hàng này.",
+                "Không đủ quyền", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (!int.TryParse(txtId.Text, out int id))
         {
             MessageBox.Show("Vui lòng chọn nhóm hàng cần xóa!", "Cảnh báo",
