@@ -122,6 +122,52 @@ Mã sinh viên: 2124110295
 
 Lớp học phần: CCQ2411E
 
+## Bài thực hành Buổi 3: SQL Server và Entity Framework Core
+
+Chủ đề của project: **Tạp hóa Thanh Bình**. Backend dùng EF Core Code-First để lưu dữ liệu lâu dài vào SQL Server database `ThanhBinhMiniSupermarketDb` thay cho các danh sách In-Memory.
+
+### Mô hình dữ liệu
+
+- `Categories`: nhóm hàng của tạp hóa.
+- `Products`: sản phẩm, có khóa ngoại `CategoryId` liên kết với `Categories`.
+- `Customers`: khách hàng thân thiết; số điện thoại không được trùng.
+- DbContext: `MiniSupermarket.API/Data/SupermarketDbContext.cs`.
+- Migration đầu tiên: `MiniSupermarket.API/Migrations/`.
+
+### Cấu hình và tạo database
+
+Project API đang dùng .NET 9 và EF Core 9. Chuỗi kết nối hiện tại trong `MiniSupermarket.API/appsettings.json` trỏ tới SQL Server instance `.\SQL2019` và database `ThanhBinhMiniSupermarketDb`. Nếu máy dùng instance khác, sửa giá trị `Server=...` cho đúng máy trước khi chạy.
+
+Trong Visual Studio, mở **Tools → NuGet Package Manager → Package Manager Console**, chọn `MiniSupermarket.API` ở ô **Default project**, rồi chạy:
+
+```powershell
+Update-Database
+```
+
+Migration `InitialCreateDatabase` tạo Categories, Products và Customers. Migration `Buoi4UsersAndSales` bổ sung Users, Orders và OrderDetails cùng 15 tài khoản mẫu. API tự chạy các migration còn thiếu khi khởi động; có thể chạy `Update-Database` trong Package Manager Console để áp dụng thủ công.
+
+### Chạy và kiểm tra
+
+Khởi chạy `MiniSupermarket.API` và `MiniSupermarket.WinForms` cùng lúc. API tiếp tục dùng cổng HTTPS `7118`; WinForms gọi API tại `https://localhost:7118/api/`.
+
+Đăng nhập rồi kiểm tra danh sách Category/Customer trên WinForms. Có thể kiểm tra GET, POST, PUT, DELETE và tìm kiếm trên Swagger; quyền xóa vẫn chỉ dành cho Admin. Tắt rồi chạy lại API, dữ liệu vẫn được giữ trong SQL Server.
+
+Product đã có model, quan hệ với Category, dữ liệu mồi, API CRUD và form quản lý trên WinForms.
+
+## Bài thực hành Buổi 4: WinForms Shell và phân quyền
+
+WinForms dùng `FormMainShell` làm cửa sổ chính với sidebar, header và vùng nội dung. Các màn hình Category, Product, Customer, POS, User Management và Quick Report được nhúng vào vùng nội dung, không mở thành cửa sổ nghiệp vụ rời.
+
+| Vai trò | Màn hình được phép mở | Màn hình mặc định |
+| --- | --- | --- |
+| Admin | POS, Category, Product, Customer, Báo cáo, Tài khoản | Category |
+| Cashier | POS, Customer | POS |
+| Warehouse | Category, Product | Product |
+
+Database sau khi migration có các bảng `Categories`, `Products`, `Customers`, `Users`, `Orders` và `OrderDetails`. Đăng nhập dùng mật khẩu ban đầu `123456`; tài khoản kiểm tra chính là `admin01`, `cashier01`, `ware01`. Đủ 15 tài khoản kiểm thử Buổi 4 được seed vào `Users`; tài khoản mới, mật khẩu và trạng thái hoạt động cũng được lưu tại SQL Server.
+
+Form POS tra sản phẩm theo mã vạch, tra khách hàng theo số điện thoại, tính tiền và gửi giao dịch đến API. API ghi `Orders`, `OrderDetails` và trừ tồn kho trong cùng transaction SQL. Báo cáo đọc hóa đơn đã lưu theo ngày.
+
 
 
 
